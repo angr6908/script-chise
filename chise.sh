@@ -111,8 +111,10 @@ detect_network() {
     ETH=$(ip -o link show | awk 'NR==2{gsub(/:$/,"",$2); print $2}')
     IPV4=$(ip -4 -o addr show dev "$ETH" | awk 'NR==1{print $4}')
     GW4=$(ip -4 route show default | awk '{print $3}')
-    IPV6=$(ip -6 -o addr show dev "$ETH" scope global | awk 'NR==1{print $4}')
-    GW6=$(ip -6 route show default | awk '{print $3}')
+    # Prefer a permanent IPv6; a "dynamic" one came from SLAAC/DHCPv6 in the rescue system.
+    IPV6=$(ip -6 -o addr show dev "$ETH" scope global | awk '!/ dynamic /{print $4; exit}')
+    [ -n "$IPV6" ] || IPV6=$(ip -6 -o addr show dev "$ETH" scope global | awk '{print $4; exit}')
+    GW6=$(ip -6 route show default | awk '$2 == "via" {print $3; exit}')
 }
 
 settle() { udevadm settle 2>/dev/null || partprobe "$DISK" 2>/dev/null || true; }
@@ -273,7 +275,7 @@ configure_network() {
             [ -n "${IPV4:-}" ] && [ -n "${GW4:-}" ] && \
                 printf "Address=%s\nGateway=%s\n" "$IPV4" "$GW4" || true
             [ -n "${IPV6:-}" ] && [ -n "${GW6:-}" ] && \
-                printf "Address=%s\n\n[Route]\nDestination=%s/128\nScope=link\n\n[Route]\nGateway=%s\nGatewayOnLink=yes\n" \
+                printf "IPv6AcceptRA=no\nAddress=%s\n\n[Route]\nDestination=%s/128\nScope=link\n\n[Route]\nGateway=%s\nGatewayOnLink=yes\n" \
                     "$IPV6" "$GW6" "$GW6" || true
         } > /mnt/etc/systemd/network/20-wired.network
     else
