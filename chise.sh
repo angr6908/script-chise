@@ -65,6 +65,18 @@ else
     SWAP_PKGS=zram-tools
 fi
 
+# A zone name is a path under /usr/share/zoneinfo; never let it climb out.
+valid_tz() {
+    case "$1" in ""|/*|*..*|*[!A-Za-z0-9/_+-]*) return 1 ;; esac
+}
+# Guess from the public IP; a failed or odd answer falls back to UTC.
+TZ_GUESS=$(curl -fsS --max-time 5 https://ipinfo.io/timezone 2>/dev/null || true)
+valid_tz "$TZ_GUESS" || TZ_GUESS=UTC
+printf "Timezone [%s]: " "$TZ_GUESS"
+read -r TZ_NAME
+TZ_NAME=${TZ_NAME:-$TZ_GUESS}
+valid_tz "$TZ_NAME" || { echo "Invalid timezone: $TZ_NAME" >&2; exit 1; }
+
 prepare_host() {
     [ "$FSTYPE" = btrfs ] && modprobe btrfs 2>/dev/null || true
     . /etc/os-release 2>/dev/null || true
@@ -229,7 +241,9 @@ configure_system() {
     printf "nameserver %s\nnameserver %s\n" "$DNS4" "$DNS6" > /mnt/etc/resolv.conf
     echo "localhost" > /mnt/etc/hostname
     printf "127.0.0.1\tlocalhost\n::1\t\tlocalhost ip6-localhost ip6-loopback\n" > /mnt/etc/hosts
-    printf "LANG=C\nLC_ALL=C\n" | tee /mnt/etc/default/locale > /mnt/etc/environment
+    # C.UTF-8 ships in libc-bin. LC_ALL overrides LANG/LC_* that SSH clients
+    # forward (e.g. macOS LC_CTYPE=UTF-8), which would otherwise fall back to C.
+    printf "LANG=C.UTF-8\nLC_ALL=C.UTF-8\n" | tee /mnt/etc/default/locale > /mnt/etc/environment
 
     mkdir -p /mnt/etc/sysctl.d/ /mnt/etc/systemd/journald.conf.d/
     cat >> /mnt/etc/sysctl.d/99-sysctl.conf << 'EOF'
@@ -286,6 +300,12 @@ configure_network() {
 }
 
 configure_time() {
+    # Legacy names (e.g. Asia/Calcutta) live in tzdata-legacy, which isn't installed.
+    if [ -f "/mnt/usr/share/zoneinfo/$TZ_NAME" ]; then
+        ln -sfn "/usr/share/zoneinfo/$TZ_NAME" /mnt/etc/localtime
+    else
+        echo "Unknown timezone $TZ_NAME, keeping UTC" >&2
+    fi
     chroot /mnt systemctl enable systemd-timesyncd
 }
 

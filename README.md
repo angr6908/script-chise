@@ -10,6 +10,8 @@ Debian 13 (Trixie) minimal install script (~165 MB after install).
 - Works on UEFI (GPT) and BIOS (MBR) systems  
 - Swap selectable: zRAM (cloud kernel) or zswap with a swap file of your chosen size in MB (standard kernel, about 95 MB more disk)  
 - Enables BBR + FQ and NTP time sync by default  
+- Timezone guessed from the server's public IP (press Enter to accept, or type another; falls back to UTC)  
+- UTF-8 locale (C.UTF-8), pinned so SSH clients can't override it  
 - SSH key–only access  
 
 ## Usage
