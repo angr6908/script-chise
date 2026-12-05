@@ -77,17 +77,36 @@ read -r TZ_NAME
 TZ_NAME=${TZ_NAME:-$TZ_GUESS}
 valid_tz "$TZ_NAME" || { echo "Invalid timezone: $TZ_NAME" >&2; exit 1; }
 
+# A live system such as Finnix can fail to configure a package this script
+# never uses (e.g. uuid-runtime). Carry on only if every tool it needs is there.
+apt_install() {
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "$@" && return 0
+    [ "$FSTYPE" = btrfs ] && _mkfs=mkfs.btrfs || _mkfs=mkfs.ext4
+    for _c in debootstrap parted wipefs blkid mkfs.fat zstd "$_mkfs"; do
+        command -v "$_c" >/dev/null 2>&1 || {
+            echo "apt-get failed and $_c is missing. Nothing was changed." >&2
+            exit 1
+        }
+    done
+    echo "Warning: apt-get reported errors, but every tool needed is installed; continuing." >&2
+}
+
 prepare_host() {
     [ "$FSTYPE" = btrfs ] && modprobe btrfs 2>/dev/null || true
     . /etc/os-release 2>/dev/null || true
-    case "${ID:-}" in
+    # Debian derivatives (e.g. Finnix, Linode's rescue system) are known by ID_LIKE.
+    HOST_OS=${ID:-}
+    case "$HOST_OS" in
+        alpine|debian|ubuntu) ;;
+        *) case " ${ID_LIKE:-} " in *" debian "*|*" ubuntu "*) HOST_OS=debian ;; esac ;;
+    esac
+    case "$HOST_OS" in
         alpine)
             apk add --no-cache util-linux debootstrap $HOST_FS_PKGS parted \
                 e2fsprogs-extra zstd dosfstools ;;
         debian|ubuntu)
             apt-get update -q
-            DEBIAN_FRONTEND=noninteractive apt-get install -y \
-                util-linux debootstrap $HOST_FS_PKGS parted e2fsprogs zstd dosfstools ;;
+            apt_install util-linux debootstrap $HOST_FS_PKGS parted e2fsprogs zstd dosfstools ;;
         *)
             echo "Unsupported host OS: ${ID:-unknown}" >&2; exit 1 ;;
     esac
